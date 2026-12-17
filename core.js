@@ -209,3 +209,29 @@ export function drawdown(history) {
   }
   return dd * 100;
 }
+
+/* ---------- about an asset ---------- */
+/* Plain warnings worth reading before buying. f is the facts object from data.js. */
+export function assetFlags(f) {
+  const out = [], n = (x) => Math.abs(Math.round(x));
+  if (!f) return out;
+  if (f.kind === 'coin' || f.kind === 'token') {
+    if (f.cap != null && f.cap < 1e8) out.push('Small: worth under $100M in total. Coins this size can halve in a week, and many end near zero.');
+    else if (f.cap != null && f.cap < 1e9) out.push('Mid-sized: worth under $1B in total, so big swings are normal.');
+    if (f.circ && f.max && f.circ / f.max < 0.6) out.push(`Only ${Math.round((f.circ / f.max) * 100)}% of its coins are in circulation. Coins released later (unlocks) can push the price down.`);
+    if (f.kind === 'coin' && f.circ && !f.max) out.push('No maximum supply, so new coins can keep being created.');
+    if (f.vol != null && f.cap && f.vol / f.cap < 0.01) out.push('Thin trading: under 1% of its value changes hands in a day. Selling could move the price against you.');
+    if (f.pool != null && f.pool < 1e5) out.push(`Only about $${Math.max(1, Math.round(f.pool / 1e3))}K sits in its trading pools. It may be hard to sell.`);
+    if (f.kind === 'token') out.push("Not listed on CoinGecko, so it has had less outside checking. Confirm the contract address on the project's official site.");
+    if (f.athPct != null && f.athPct <= -80) out.push(`${n(f.athPct)}% below its all-time high. A past peak is no promise it gets back there.`);
+  } else {
+    if (f.fund) out.push('This looks like a fund. Check its yearly fee (expense ratio) and which index it follows before buying.');
+    if (f.cap != null && f.cap < 2e9) out.push('A small company (under $2B), so expect bigger swings than the overall market.');
+    if (f.beta != null && f.beta >= 1.5) out.push(`Beta of ${f.beta.toFixed(1)}: it has tended to move about ${f.beta.toFixed(1)} times as much as the market, both up and down.`);
+    if (f.pe != null && f.pe <= 0) out.push('Not profitable over the past year.');
+    else if (f.pe != null && f.pe > 60) out.push(`P/E of ${Math.round(f.pe)}: the price assumes a lot of future growth.`);
+  }
+  if (f.d30 != null && Math.abs(f.d30) >= 40) out.push(`${f.d30 > 0 ? 'Up' : 'Down'} ${n(f.d30)}% in the past month: very volatile.`);
+  else if (f.y1 != null && Math.abs(f.y1) >= 70) out.push(`${f.y1 > 0 ? 'Up' : 'Down'} ${n(f.y1)}% in the past year: very volatile.`);
+  return out;
+}

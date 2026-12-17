@@ -1,15 +1,15 @@
 // Sanfour: screens and storage.
 import {
   SAR, OZ_GRAMS, BUCKETS, bucketName, uid, iso, addDays, fromIso, parseNum, isMarked, priceKey, sortEntries,
-  calcAll, calcHolding, checkLog, splitDeposit, depositedIn, addPoint, drawdown, dueBrief, latestLastSaturday, monthAfter,
+  calcAll, calcHolding, checkLog, splitDeposit, depositedIn, addPoint, drawdown, dueBrief, latestLastSaturday, monthAfter, assetFlags,
 } from './core.js';
-import { NETWORKS, refreshPrices, searchStocks, searchCoins, lookupToken, loadNews, checkKeys, quoteStock, quoteCoins } from './data.js';
-import { MODELS, KINDS, writeBrief, ideaResult } from './briefs.js';
+import { NETWORKS, refreshPrices, searchStocks, searchCoins, lookupToken, loadNews, checkKeys, quoteStock, quoteCoins, coinInfo, stockInfo, tokenInfo } from './data.js';
+import { MODELS, KINDS, writeBrief, ideaResult, writeAbout, factsText } from './briefs.js';
 
 /* ================= storage ================= */
 const STORE = 'sanfour';
 const blank = () => ({
-  v: 1, sample: false, holdings: [], entries: [], watch: [], prices: {}, pricedAt: 0, history: [], briefs: [], ideas: [], spend: {}, tries: {}, emergency: false,
+  v: 1, sample: false, holdings: [], entries: [], watch: [], prices: {}, pricedAt: 0, history: [], briefs: [], ideas: [], spend: {}, tries: {}, about: {}, emergency: false,
   settings: {
     finnhub: '', coingecko: '', claude: '', briefStart: '', currency: 'USD', monthly: 500, goldDiscount: 5, moonCap: 5, targetsSet: false,
     targets: { index: 40, core: 15, moon: 15, gold: 10, agent: 20 },
@@ -21,6 +21,7 @@ function shape(raw) {
   const b = blank(), s = raw.settings || {};
   const out = { ...b, ...raw, settings: { ...b.settings, ...s, targets: { ...b.settings.targets, ...s.targets }, auto: { ...b.settings.auto, ...s.auto }, models: { ...b.settings.models, ...s.models } } };
   for (const k of ['holdings', 'entries', 'watch', 'history', 'briefs', 'ideas']) if (!Array.isArray(out[k])) out[k] = [];
+  if (!out.about || typeof out.about !== 'object' || Array.isArray(out.about)) out.about = {};
   return out;
 }
 let S = blank();
@@ -77,7 +78,7 @@ const I = {
 const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 
 /* ================= what's on screen ================= */
-const ui = { tab: 'portfolio', feed: 'today', range: '6M', f: null, sheet: null, refreshing: false, writing: null, news: null, newsBusy: false, errors: [], older: {} };
+const ui = { tab: 'portfolio', feed: 'today', range: '6M', f: null, sheet: null, refreshing: false, writing: null, news: null, newsBusy: false, errors: [], older: {}, about: null, aboutBusy: {} };
 const TABS = [['portfolio', 'Portfolio'], ['add', 'Add'], ['advice', 'Advice'], ['feed', 'Feed']];
 
 function render(keepScroll = true) {
@@ -458,7 +459,7 @@ function ideaCards(b) {
   if (!list.length) return '';
   return `<section class="sec"><h2>Ideas in this brief</h2><div class="panel">${list.map((i) => {
     const r = ideaResult(S, i);
-    return `<div class="entry"><span><b style="font-weight:600">${h(i.name)}</b> <span class="soft">${h(i.symbol)}</span></span><span class="num ${r == null ? 'soft' : tone(r)}">${r == null ? '' : pct(r)}</span>
+    return `<div class="entry tap" role="button" tabindex="0" data-act="about" data-from="idea" data-v="${i.id}"><span><b style="font-weight:600">${h(i.name)}</b> <span class="soft">${h(i.symbol)}</span></span><span class="num ${r == null ? 'soft' : tone(r)}">${r == null ? '' : pct(r)}</span>
       <span class="small soft" style="grid-column:1/-1">${h(i.why)}${r == null ? '' : ` Change is since ${dateText(i.date, { day: 'numeric', month: 'short' })}.`}</span>
       <span class="acts left" style="grid-column:1/-1"><button class="link" data-act="ideaBuy" data-v="${i.id}">Log a buy</button><button class="link" data-act="ideaWatch" data-v="${i.id}">Watch</button></span></div>`;
   }).join('')}</div></section>`;
@@ -466,14 +467,14 @@ function ideaCards(b) {
 function newsView() {
   const n = ui.news;
   const item = (x) => `<a class="news" href="${h(safeUrl(x.url))}" target="_blank" rel="noopener"><b>${h(x.head)}</b><span class="small soft">${x.tag ? `${h(x.tag)}, ` : ''}${h(x.src)}${x.t ? `, ${ago(x.t)}` : ''}</span></a>`;
-  const coin = (c, i, from) => `<div class="entry"><span>${h(c.name)} <span class="soft">${h(c.symbol)}${c.rank ? `, rank ${c.rank}` : ''}</span></span><span class="num ${c.chg == null ? 'soft' : tone(c.chg)}">${c.chg == null ? '' : pct(c.chg)}</span>
+  const coin = (c, i, from) => `<div class="entry tap" role="button" tabindex="0" data-act="about" data-from="${from}" data-v="${i}"><span>${h(c.name)} <span class="soft">${h(c.symbol)}${c.rank ? `, rank ${c.rank}` : ''}</span></span><span class="num ${c.chg == null ? 'soft' : tone(c.chg)}">${c.chg == null ? '' : pct(c.chg)}</span>
     <span class="small soft num">${c.p ? price(c.p) : ''}${c.cap ? `, $${(c.cap / 1e6).toFixed(0)}M total` : ''}</span><span class="acts">${isWatched(c) ? '<span class="small soft" style="padding:6px 0">Watching</span>' : `<button class="link" data-act="watchCoin" data-from="${from}" data-v="${i}" aria-label="Watch ${h(c.name)}">Watch</button>`}</span></div>`;
   const block = (t, html, hint = '') => (html ? `<section class="sec"><h2>${t}</h2><div class="panel">${html}</div>${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : '');
   return `${watchHTML()}
     ${ui.newsBusy && !n ? '<section class="sec"><div class="panel pad"><p class="status">Loading news</p></div></section>' : ''}
     ${n?.errors.length ? `<div class="note" style="margin-top:20px">${n.errors.map(h).join('<br>')}</div>` : ''}
     ${n ? block('About your holdings', n.mine.map(item).join('')) + block('Markets', n.market.map(item).join('')) + block('Crypto', n.crypto.map(item).join(''))
-      + block('Trending coins', n.trending.map((c, i) => coin(c, i, 'trending')).join(''), 'Most searched on CoinGecko today. Attention often peaks after the price does.')
+      + block('Trending coins', n.trending.map((c, i) => coin(c, i, 'trending')).join(''), 'Tap a coin to see what it is. These are the most searched on CoinGecko today; attention often peaks after the price does.')
       + block('Small coins moving up', n.small.map((c, i) => coin(c, i, 'small')).join(''), 'Worth $10M to $300M in total, with over $1M traded in a day. Big jumps here often reverse.') : ''}
     ${n ? `<section class="sec"><p class="small soft">Loaded ${ago(n.t)}</p></section>` : ''}`;
 }
@@ -481,9 +482,9 @@ const isWatched = (c) => S.watch.some((w) => priceKey(w) === priceKey(c));
 function watchHTML() {
   return `<section class="sec"><h2>Watchlist</h2><div class="panel">${S.watch.map((w) => {
     const p = S.prices[priceKey(w)];
-    return `<div class="entry"><span>${h(w.name)} <span class="soft">${h(w.symbol)}</span></span><span class="num">${p ? price(p.p) : '<span class="soft">No price yet</span>'}</span>
+    return `<div class="entry tap" role="button" tabindex="0" data-act="about" data-from="watch" data-v="${h(priceKey(w))}"><span>${h(w.name)} <span class="soft">${h(w.symbol)}</span></span><span class="num">${p ? price(p.p) : '<span class="soft">No price yet</span>'}</span>
       <span class="small num ${p?.chg != null ? tone(p.chg) : 'soft'}">${p?.chg != null ? `${pct(p.chg)} past day` : ''}</span><span class="acts"><button class="link" data-act="unwatch" data-v="${h(priceKey(w))}" aria-label="Remove ${h(w.name)}">Remove</button></span></div>`;
-  }).join('') || '<p class="soft" style="padding:12px 0">Nothing on your watchlist yet.</p>'}</div><button class="link" data-act="watchAdd">Add to watchlist</button></section>`;
+  }).join('') || '<p class="soft" style="padding:12px 0">Nothing on your watchlist yet.</p>'}</div>${S.watch.length ? '<p class="hint">Tap one to see what it is.</p>' : ''}<button class="link" data-act="watchAdd">Add to watchlist</button></section>`;
 }
 const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : '#');
 
@@ -524,7 +525,7 @@ function openSheet(title, html) {
 }
 function closeSheet() {
   if (ui.f?.editId) ui.f = null;
-  ui.sheet = null; ui.watchPick = null; $('#sheet').innerHTML = ''; document.body.style.overflow = ''; $('#app').inert = false;
+  ui.sheet = null; ui.watchPick = null; ui.about = null; $('#sheet').innerHTML = ''; document.body.style.overflow = ''; $('#app').inert = false;
 }
 function redrawForm() {
   if (ui.f?.editId) $('#sheetbody').innerHTML = formHTML(ui.f);
@@ -547,6 +548,7 @@ function holdingSheet(id) {
     ${isMarked(x) ? (r.markDate ? line('Last updated', dateText(r.markDate)) : '') : line(gold ? 'Pure gold' : 'Quantity', gold ? `${qtyText(Math.round(q * 100) / 100)} g` : `${qtyText(q)} ${h(x.symbol)}`)
       + (r.price ? line(gold ? 'Spot price per gram' : 'Price', price(gold ? r.price / OZ_GRAMS : r.price)) : '') + (gold ? line('Likely dealer price', money(r.value * (1 - S.settings.goldDiscount / 100))) : '')}
     <div class="two">${acts.map(([k, n], i) => `<button class="btn ${i ? 'quiet' : ''}" data-act="quick" data-id="${id}" data-v="${k}">${n}</button>`).join('')}</div>
+    ${['stock', 'coin', 'token'].includes(x.kind) ? `<button class="btn quiet" data-act="about" data-from="hold" data-v="${id}" style="margin-top:10px">About ${h(x.name)}</button>` : ''}
     <div class="group"><h3 style="margin-bottom:6px">Entries</h3>${list.map(entryHTML).join('')}</div>`);
 }
 
@@ -645,6 +647,133 @@ function drawWatch() {
     + (f.err ? `<p class="err">${h(f.err)}</p>` : '') + (f.pick ? '<button class="btn" data-act="watchSave">Add to watchlist</button>' : '');
 }
 const activeForm = () => ui.watchPick || ui.f;
+
+/* ---------- about a coin, stock or fund ---------- */
+function assetFrom(from, v) {
+  if (from === 'watch') return S.watch.find((w) => priceKey(w) === v);
+  if (from === 'idea') return S.ideas.find((i) => i.id === v);
+  if (from === 'hold') return S.holdings.find((x) => x.id === v);
+  return ui.news?.[from]?.[v];
+}
+function spend(n) { const m = iso().slice(0, 7); S.spend[m] = (S.spend[m] || 0) + (n || 0); }
+function pruneAbout() {
+  const keep = Object.entries(S.about).sort((a, b) => Math.max(b[1].t || 0, b[1].factsT || 0) - Math.max(a[1].t || 0, a[1].factsT || 0)).slice(0, 60);
+  S.about = Object.fromEntries(keep);
+}
+async function openAbout(x) {
+  if (!x || !['stock', 'coin', 'token'].includes(x.kind)) return;
+  const asset = { kind: x.kind, name: x.name, symbol: x.symbol, ...(x.cgId ? { cgId: x.cgId } : {}), ...(x.address ? { network: x.network, address: x.address } : {}) };
+  if (!asset.cgId && asset.kind === 'coin' && x.key?.startsWith('c:')) asset.cgId = x.key.slice(2);
+  const a = { asset, key: asset.kind === 'coin' && !asset.cgId ? `q:${asset.symbol}:${asset.name}`.toLowerCase() : priceKey(asset) };
+  ui.about = a;
+  openSheet(asset.name, '<div id="aboutbox"></div>');
+  a.facts = S.about[a.key]?.facts;
+  drawAbout(a);
+  if (!a.facts || Date.now() - (S.about[a.key]?.factsT || 0) > 6 * 36e5) {
+    try {
+      if (asset.kind === 'coin' && !asset.cgId) {
+        const hit = (await searchCoins(S.settings, asset.name)).find((c) => c.symbol === asset.symbol && (c.name.toLowerCase() === asset.name.toLowerCase() || (c.rank && c.rank <= 300)));
+        if (!hit) throw new Error("Couldn't tell which coin this is, because many coins share a ticker. Search for it on the Add tab instead.");
+        asset.cgId = hit.cgId; a.key = 'c:' + hit.cgId; a.facts = S.about[a.key]?.facts;
+      }
+      if (asset.kind === 'stock' && !S.settings.finnhub) throw new Error('Facts about stocks need a Finnhub key. Add it in Settings.');
+      const f = asset.kind === 'coin' ? await coinInfo(S.settings, asset.cgId) : asset.kind === 'stock' ? await stockInfo(S.settings, asset.symbol) : await tokenInfo(asset.network, asset.address);
+      a.facts = f; a.err = null;
+      S.about[a.key] = { ...(S.about[a.key] || {}), facts: f, factsT: Date.now() };
+      pruneAbout(); save();
+    } catch (e) { a.err = e.message; }
+    drawAbout(a);
+  }
+  const c = S.about[a.key] || {};
+  const stale = !c.text || Date.now() - (c.t || 0) > 30 * 864e5;
+  const rested = !c.err || Date.now() - (c.errT || 0) > 36e5;
+  if (S.settings.claude && !S.sample && stale && rested && ui.about === a) writeAboutFor(a);
+}
+async function writeAboutFor(a) {
+  const key = a.key;
+  if (ui.aboutBusy[key] || !S.settings.claude || S.sample) return;
+  ui.aboutBusy[key] = 'Starting';
+  drawAbout(a);
+  const run = S;
+  try {
+    const r = await writeAbout(S, a.asset, factsText(a.facts || { kind: a.asset.kind, name: a.asset.name, symbol: a.asset.symbol }), (t) => {
+      ui.aboutBusy[key] = t;
+      const el = $('#aboutstat'); if (el && ui.about === a) el.textContent = t;
+    });
+    if (run !== S) return;
+    S.about[key] = { ...(S.about[key] || {}), ...r, err: null, errT: 0 };
+    spend(r.cost);
+  } catch (e) {
+    if (run !== S) return;
+    S.about[key] = { ...(S.about[key] || {}), err: e.message, errT: Date.now() };
+    spend(e.cost);
+  } finally {
+    delete ui.aboutBusy[key];
+    pruneAbout(); save(); drawAbout(a);
+  }
+}
+function drawAbout(a) {
+  const box = $('#aboutbox');
+  if (box && ui.about === a) box.innerHTML = aboutView(a);
+}
+function bigMoney(usd) {
+  const n = usd * rate(), x = Math.abs(n), p = cur() === 'SAR' ? 'SAR ' : '$';
+  const [d, u] = x >= 1e12 ? [1e12, 'T'] : x >= 1e9 ? [1e9, 'B'] : x >= 1e6 ? [1e6, 'M'] : x >= 1e3 ? [1e3, 'K'] : [1, ''];
+  return p + (x / d).toLocaleString('en-US', { maximumFractionDigits: x / d >= 100 ? 0 : x / d >= 10 ? 1 : 2 }) + u;
+}
+const bigNum = (n) => { const [d, u] = n >= 1e12 ? [1e12, 'T'] : n >= 1e9 ? [1e9, 'B'] : n >= 1e6 ? [1e6, 'M'] : n >= 1e3 ? [1e3, 'K'] : [1, '']; return (n / d).toLocaleString('en-US', { maximumFractionDigits: n / d >= 100 ? 0 : 2 }) + u; };
+const monthYear = (d) => new Date(d).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+const nice = (t) => String(t).replace(/[-_]/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
+function aboutView(a) {
+  const x = a.asset, f = a.facts, c = S.about[a.key] || {};
+  const row = (k, v, cl = '') => (v == null || v === '' ? '' : `<div class="fact"><span class="soft">${k}</span><span class="num ${cl}">${v}</span></div>`);
+  const ch = (k, n) => (n == null ? '' : row(k, pct(n), tone(n)));
+  const net = x.network ? (NETWORKS.find((n) => n[0] === x.network) || [, x.network])[1] : '';
+  const sub = x.kind === 'stock' ? `${f?.fund ? 'Fund' : 'Stock'}, ${h(x.symbol)}` : x.kind === 'token' ? `Token, ${h(x.symbol)}, ${h(net)}` : `Crypto, ${h(x.symbol)}${f?.rank ? `, rank ${f.rank}` : ''}`;
+  let out = `<p class="soft" style="margin-top:-4px">${sub}</p>`;
+  if (!f && !a.err) out += '<p class="status" style="margin-top:16px">Loading facts</p>';
+  if (a.err) out += `<p class="err">${h(a.err)}</p>`;
+  if (f) {
+    let rows = row('Price', f.price != null ? price(f.price) : null) + ch('Past day', f.d1);
+    if (x.kind === 'stock') {
+      rows += ch('Past year', f.y1) + row('52-week range', f.lo52 != null && f.hi52 != null ? `${price(f.lo52)} to ${price(f.hi52)}` : null)
+        + row('Market value', f.cap ? bigMoney(f.cap) : null) + row('Industry', f.industry && h(f.industry)) + row('Country', f.country && h(f.country))
+        + row('Exchange', f.exchange && h(f.exchange)) + row('Listed since', f.ipo && h(f.ipo.slice(0, 4))) + row('P/E', f.pe != null ? f.pe.toFixed(1) : null)
+        + row('Beta', f.beta != null ? f.beta.toFixed(2) : null) + row('Dividend yield', f.div ? `${f.div.toFixed(2)}%` : null)
+        + row('Revenue growth, past year', f.growth != null ? pct(f.growth) : null) + row('Profit margin', f.margin != null ? `${f.margin.toFixed(1)}%` : null);
+    } else {
+      rows += ch('Past week', f.d7) + ch('Past month', f.d30) + ch('Past year', f.y1) + row('Market value', f.cap ? bigMoney(f.cap) : null)
+        + (f.fdv && (!f.cap || f.fdv > f.cap * 1.15) ? row('Value if every coin existed', bigMoney(f.fdv)) : '')
+        + row('Coins in circulation', f.circ ? `${bigNum(f.circ)}${f.max ? ` of ${bigNum(f.max)} (${Math.round((f.circ / f.max) * 100)}%)` : ', no cap'}` : null)
+        + row('Traded in 24 hours', f.vol ? bigMoney(f.vol) : null) + row('In trading pools', f.pool ? bigMoney(f.pool) : null)
+        + row('All-time high', f.ath ? `${price(f.ath)}${f.athDate ? `, ${monthYear(f.athDate)}` : ''}` : null)
+        + (f.athPct != null && f.athPct < -1 ? row('Below that high', `${Math.round(-f.athPct)}%`) : '')
+        + row('Category', f.cats?.length ? h(f.cats.join(', ')) : null) + row('Runs on', f.chain && h(nice(f.chain)))
+        + row('Launched', f.born ? dateText(f.born) : null) + row('Contract', f.address && h(f.address.length > 16 ? `${f.address.slice(0, 8)}…${f.address.slice(-6)}` : f.address));
+    }
+    out += `<div style="margin-top:12px">${rows}</div>`;
+    const fl = assetFlags(f);
+    if (fl.length) out += `<h3 class="ahead">Things to check</h3><ul class="checks">${fl.map((t) => `<li>${h(t)}</li>`).join('')}</ul>`;
+  }
+  const busy = ui.aboutBusy[a.key];
+  out += c.text && !busy ? '<div style="height:8px"></div>' : '<h3 class="ahead">Summary</h3>';
+  if (busy) out += `<p class="status" id="aboutstat">${h(busy)}</p><p class="hint">Takes about 20 seconds. The facts above are ready to read.</p>`;
+  else if (c.text) {
+    out += `<div class="prose">${markdown(c.text)}</div>${c.cut ? '<p class="err">This summary reached its length limit and stops early.</p>' : ''}`
+      + (c.sources?.length ? `<details><summary>${c.sources.length} ${c.sources.length === 1 ? 'source' : 'sources'}</summary><ol class="small" style="padding-left:22px">${c.sources.map((s) => `<li style="margin-bottom:6px"><a href="${h(safeUrl(s.url))}" target="_blank" rel="noopener">${h(s.title)}</a></li>`).join('')}</ol></details>` : '')
+      + `<p class="small soft" style="margin-top:6px">${MODELS[c.model]?.name || h(c.model)}, written ${dateText(iso(new Date(c.t)))}, about $${(c.cost || 0).toFixed(3)}. Information, not advice.</p>`
+      + (S.settings.claude && !S.sample ? '<button class="link" data-act="aboutWrite">Write it again</button>' : '');
+  } else if (c.err) out += `<p class="err">${h(c.err)}</p><button class="btn quiet" data-act="aboutWrite">Try again</button>`;
+  else if (S.sample) out += '<p class="soft">Summaries are off while you use sample data.</p>';
+  else if (!S.settings.claude) out += '<p class="soft">Add a Claude key in Settings to get a written summary: what it is, who is behind it, recent news and the main risks.</p>';
+  if (f?.about) out += `<details ${c.text || busy ? '' : 'open'}><summary>Description from CoinGecko</summary><p class="small" style="white-space:pre-line;margin-bottom:8px">${h(f.about)}</p></details>`;
+  const canWatch = x.kind === 'stock' || x.cgId || x.address;
+  const links = [canWatch && !isWatched(x) ? '<button class="link" data-act="aboutWatch">Add to watchlist</button>' : '',
+    f?.web ? `<a class="link" href="${h(safeUrl(f.web))}" target="_blank" rel="noopener">Website</a>` : '',
+    f?.paper ? `<a class="link" href="${h(safeUrl(f.paper))}" target="_blank" rel="noopener">Whitepaper</a>` : ''].filter(Boolean);
+  if (links.length) out += `<div class="acts left" style="flex-wrap:wrap;gap:4px 22px;margin-top:6px">${links.join('')}</div>`;
+  return out;
+}
 
 /* ================= refreshing ================= */
 function snapshot() {
@@ -835,6 +964,9 @@ const acts = {
   watchCoin: (v, d) => { addWatch(ui.news[d.from][v]); render(); refresh(); },
   unwatch: (v) => { S.watch = S.watch.filter((w) => priceKey(w) !== v); save(); render(); toast('Removed from watchlist'); },
   ideaWatch: (v) => ideaTo(v, 'watch'), ideaBuy: (v) => ideaTo(v, 'buy'),
+  about: (v, d) => openAbout(assetFrom(d.from, v)),
+  aboutWrite: () => ui.about && writeAboutFor(ui.about),
+  aboutWatch: () => { if (!ui.about) return; addWatch(ui.about.asset); drawAbout(ui.about); refresh(); },
 };
 function addWatch({ kind, symbol, name, cgId, network, address }) {
   const w = { kind, symbol, name, ...(cgId ? { cgId } : {}), ...(address ? { network, address } : {}) };
@@ -879,6 +1011,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && ui.sheet) closeSheet();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button][data-act]')) { e.preventDefault(); e.target.click(); }
   if (e.key === 'Enter' && e.target.id === 'q') { e.target.blur(); acts.search(); }
 });
 let w0 = innerWidth;

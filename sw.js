@@ -1,5 +1,5 @@
 // Keeps the app opening without a connection. Online, it always prefers the newest files.
-const CACHE = 'sanfour-v1.0.0';
+const CACHE = 'sanfour-v1.1.0';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'core.js', 'data.js', 'briefs.js', 'manifest.webmanifest', 'archivo.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
