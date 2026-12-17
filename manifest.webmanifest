@@ -1,0 +1,14 @@
+{
+  "name": "Sanfour",
+  "short_name": "Sanfour",
+  "description": "Personal portfolio, monthly plan and briefs",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e6ecf2",
+  "theme_color": "#e6ecf2",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
