@@ -3,7 +3,7 @@ import {
   SAR, OZ_GRAMS, BUCKETS, bucketName, uid, iso, addDays, fromIso, parseNum, isMarked, priceKey, sortEntries,
   calcAll, calcHolding, checkLog, splitDeposit, depositedIn, addPoint, drawdown, dueBrief, latestLastSaturday, monthAfter, assetFlags,
 } from './core.js';
-import { NETWORKS, refreshPrices, searchStocks, searchCoins, lookupToken, loadNews, checkKeys, quoteStock, quoteCoins, coinInfo, stockInfo, tokenInfo } from './data.js';
+import { NETWORKS, SECTORS, loadSector, refreshPrices, searchStocks, searchCoins, lookupToken, loadNews, checkKeys, quoteStock, quoteCoins, coinInfo, stockInfo, tokenInfo } from './data.js';
 import { MODELS, KINDS, writeBrief, ideaResult, writeAbout, factsText } from './briefs.js';
 
 /* ================= storage ================= */
@@ -78,7 +78,7 @@ const I = {
 const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 
 /* ================= what's on screen ================= */
-const ui = { tab: 'portfolio', feed: 'today', range: '6M', f: null, sheet: null, refreshing: false, writing: null, news: null, newsBusy: false, errors: [], older: {}, about: null, aboutBusy: {} };
+const ui = { tab: 'portfolio', feed: 'today', range: '6M', f: null, sheet: null, refreshing: false, writing: null, news: null, newsBusy: false, errors: [], older: {}, about: null, aboutBusy: {}, newsTab: null, cryptoTab: 'market', sector: 'markets', sectors: {}, sectorBusy: false };
 const TABS = [['portfolio', 'Portfolio'], ['add', 'Add'], ['advice', 'Advice'], ['feed', 'Feed']];
 
 function render(keepScroll = true) {
@@ -97,6 +97,8 @@ function render(keepScroll = true) {
     <nav class="tabs" aria-label="Main"><div>${TABS.map(([k, n]) => `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${svg(k)}${n}</button>`).join('')}</div></nav>`;
   if (ui.tab === 'portfolio') drawChart();
   scrollTo(0, keepScroll ? y : 0);
+  const sc = $('.chips.scroll'), on = $('.chips.scroll [aria-pressed=true]');
+  if (sc && on) sc.scrollLeft = on.offsetLeft - sc.clientWidth / 2 + on.offsetWidth / 2;
 }
 
 /* ================= portfolio ================= */
@@ -464,19 +466,56 @@ function ideaCards(b) {
       <span class="acts left" style="grid-column:1/-1"><button class="link" data-act="ideaBuy" data-v="${i.id}">Log a buy</button><button class="link" data-act="ideaWatch" data-v="${i.id}">Watch</button></span></div>`;
   }).join('')}</div></section>`;
 }
+const newsTab = () => ui.newsTab || (S.watch.length || S.holdings.some((x) => ['stock', 'coin', 'token'].includes(x.kind)) ? 'yours' : 'crypto');
 function newsView() {
+  const tab = newsTab();
+  let top = `<section class="sec" style="padding-top:14px"><div class="seg" role="group" aria-label="News">${[['yours', 'Yours'], ['crypto', 'Crypto'], ['stocks', 'Stocks']].map(([k, n]) => `<button data-act="newsTab" data-v="${k}" aria-pressed="${tab === k}">${n}</button>`).join('')}</div>`;
+  if (tab === 'crypto') top += `<div class="chips sub" role="group" aria-label="Crypto">${[['market', 'Market'], ['moon', 'Moonshots']].map(([k, n]) => `<button class="chip" data-act="cryptoTab" data-v="${k}" aria-pressed="${ui.cryptoTab === k}">${n}</button>`).join('')}</div>`;
+  if (tab === 'stocks') top += `<div class="chips sub scroll" role="group" aria-label="Industry">${SECTORS.map((x) => `<button class="chip" data-act="sector" data-v="${x.id}" aria-pressed="${ui.sector === x.id}">${h(x.chip)}</button>`).join('')}</div>`;
+  top += '</section>';
+  if (tab === 'stocks') return top + sectorView();
   const n = ui.news;
-  const item = (x) => `<a class="news" href="${h(safeUrl(x.url))}" target="_blank" rel="noopener"><b>${h(x.head)}</b><span class="small soft">${x.tag ? `${h(x.tag)}, ` : ''}${h(x.src)}${x.t ? `, ${ago(x.t)}` : ''}</span></a>`;
-  const coin = (c, i, from) => `<div class="entry tap" role="button" tabindex="0" data-act="about" data-from="${from}" data-v="${i}"><span>${h(c.name)} <span class="soft">${h(c.symbol)}${c.rank ? `, rank ${c.rank}` : ''}</span></span><span class="num ${c.chg == null ? 'soft' : tone(c.chg)}">${c.chg == null ? '' : pct(c.chg)}</span>
-    <span class="small soft num">${c.p ? price(c.p) : ''}${c.cap ? `, $${(c.cap / 1e6).toFixed(0)}M total` : ''}</span><span class="acts">${isWatched(c) ? '<span class="small soft" style="padding:6px 0">Watching</span>' : `<button class="link" data-act="watchCoin" data-from="${from}" data-v="${i}" aria-label="Watch ${h(c.name)}">Watch</button>`}</span></div>`;
-  const block = (t, html, hint = '') => (html ? `<section class="sec"><h2>${t}</h2><div class="panel">${html}</div>${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : '');
-  return `${watchHTML()}
-    ${ui.newsBusy && !n ? '<section class="sec"><div class="panel pad"><p class="status">Loading news</p></div></section>' : ''}
-    ${n?.errors.length ? `<div class="note" style="margin-top:20px">${n.errors.map(h).join('<br>')}</div>` : ''}
-    ${n ? block('About your holdings', n.mine.map(item).join('')) + block('Markets', n.market.map(item).join('')) + block('Crypto', n.crypto.map(item).join(''))
-      + block('Trending coins', n.trending.map((c, i) => coin(c, i, 'trending')).join(''), 'Tap a coin to see what it is. These are the most searched on CoinGecko today; attention often peaks after the price does.')
-      + block('Small coins moving up', n.small.map((c, i) => coin(c, i, 'small')).join(''), 'Worth $10M to $300M in total, with over $1M traded in a day. Big jumps here often reverse.') : ''}
-    ${n ? `<section class="sec"><p class="small soft">Loaded ${ago(n.t)}</p></section>` : ''}`;
+  const busy = ui.newsBusy && !n ? '<section class="sec"><div class="panel pad"><p class="status">Loading news</p></div></section>' : '';
+  const errs = n?.errors.length ? `<div class="note" style="margin-top:20px">${n.errors.map(h).join('<br>')}</div>` : '';
+  const foot = n ? `<section class="sec"><p class="small soft">Loaded ${ago(n.t)}</p></section>` : '';
+  if (tab === 'yours') {
+    const mine = n ? block('About your holdings', n.mine.map(item).join(''), '', n.mine.length ? '' : '<p class="soft" style="padding:12px 0">No recent headlines about your stocks or coins.</p>') : '';
+    return top + watchHTML() + errs + busy + mine + foot;
+  }
+  if (!n) return top + errs + busy;
+  if (ui.cryptoTab === 'moon')
+    return top + '<div class="note" style="margin-top:18px">Coins worth $10M to $300M in total, with real trading. Most coins this small lose most of their value; size any bet so losing all of it is fine.</div>' + errs
+      + block('Moving up today', n.small.map((c, i) => coin(c, i, 'small')).join(''), 'Tap a coin to see what it is and what to check. Big one-day jumps often reverse.')
+      + block('Up most this week', n.week.map((c, i) => coin(c, i, 'week')).join(''))
+      + block('Falling hardest today', n.drops.map((c, i) => coin(c, i, 'drops')).join(''))
+      + block('Small coins people are searching', n.moonTrend.map((c, i) => coin(c, i, 'moonTrend')).join(''), 'From CoinGecko\'s most searched list. Attention often peaks after the price does.')
+      + (n.small.length + n.week.length + n.drops.length + n.moonTrend.length ? '' : '<section class="sec"><p class="soft">No small-coin data right now. Refresh in a minute.</p></section>') + foot;
+  return top + errs + block('Headlines', n.crypto.map(item).join('')) + block('Trending coins', n.trending.map((c, i) => coin(c, i, 'trending')).join(''), 'Tap a coin to see what it is. These are the most searched on CoinGecko today; attention often peaks after the price does.') + foot;
+}
+const item = (x) => `<a class="news" href="${h(safeUrl(x.url))}" target="_blank" rel="noopener"><b>${h(x.head)}</b><span class="small soft">${x.tag ? `${h(x.tag)}, ` : ''}${h(x.src)}${x.t ? `, ${ago(x.t)}` : ''}</span></a>`;
+const coin = (c, i, from) => `<div class="entry tap" role="button" tabindex="0" data-act="about" data-from="${from}" data-v="${i}"><span>${h(c.name)} <span class="soft">${h(c.symbol)}${c.rank ? `, rank ${c.rank}` : ''}</span></span><span class="num ${c.chg == null ? 'soft' : tone(c.chg)}">${c.chg == null ? '' : pct(c.chg)}</span>
+    <span class="small soft num">${c.p ? price(c.p) : ''}${c.cap ? `, $${(c.cap / 1e6).toFixed(0)}M total` : ''}${c.w != null ? `, ${pct(c.w)} this week` : ''}</span><span class="acts">${isWatched(c) ? '<span class="small soft" style="padding:6px 0">Watching</span>' : `<button class="link" data-act="watchCoin" data-from="${from}" data-v="${i}" aria-label="Watch ${h(c.name)}">Watch</button>`}</span></div>`;
+const block = (t, html, hint = '', empty = '') => (html || empty ? `<section class="sec"><h2>${t}</h2><div class="panel">${html || empty}</div>${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : '');
+function sectorView() {
+  const sec = SECTORS.find((x) => x.id === ui.sector), d = ui.sectors[ui.sector];
+  if (!d) return '<section class="sec"><div class="panel pad"><p class="status">Loading</p></div></section>';
+  const row = (r, i) => `<div class="entry tap" role="button" tabindex="0" data-act="about" data-from="sector" data-v="${i}"><span>${h(r.name)} <span class="soft">${h(r.symbol)}</span></span><span class="num ${r.chg == null ? 'soft' : tone(r.chg)}">${r.chg == null ? '' : pct(r.chg)}</span>
+    <span class="small soft num">${r.p ? price(r.p) : 'No price'}</span><span class="acts">${isWatched(r) ? '<span class="small soft" style="padding:6px 0">Watching</span>' : `<button class="link" data-act="watchStock" data-v="${i}" aria-label="Watch ${h(r.name)}">Watch</button>`}</span></div>`;
+  const last = d.rows.find((r) => r.t)?.t;
+  const when = last && Date.now() - last > 864e5 ? `Change on the last trading day, ${new Date(last).toLocaleDateString('en-GB', { weekday: 'long' })}.` : 'Change today.';
+  return (d.errors.length ? `<div class="note" style="margin-top:18px">${d.errors.map(h).join('<br>')}</div>` : '')
+    + block(sec.id === 'markets' ? 'Main market funds' : `Big names in ${h(sec.name)}`, d.rows.map(row).join(''), `${when} Tap one to see what it is. ${sec.id === 'markets' ? 'These funds track the main US stock indexes.' : 'A sample of large US-listed names, not the whole industry.'}`)
+    + block('Headlines', d.news.map(item).join(''), '', '<p class="soft" style="padding:12px 0">No headlines in the past few days.</p>')
+    + `<section class="sec"><p class="small soft">Loaded ${ago(d.t)}</p></section>`;
+}
+async function getSector(force) {
+  const id = ui.sector, d = ui.sectors[id];
+  if (ui.sectorBusy || S.sample || (!force && d && Date.now() - d.t < 20 * 6e4)) return;
+  ui.sectorBusy = true;
+  try { ui.sectors[id] = await loadSector(S, id); } catch { ui.sectors[id] = { t: Date.now(), rows: [], news: [], errors: ['Could not load this industry. Refresh to try again.'] }; }
+  ui.sectorBusy = false;
+  softRender();
+  if (ui.sector !== id) getSector();
 }
 const isWatched = (c) => S.watch.some((w) => priceKey(w) === priceKey(c));
 function watchHTML() {
@@ -653,6 +692,7 @@ function assetFrom(from, v) {
   if (from === 'watch') return S.watch.find((w) => priceKey(w) === v);
   if (from === 'idea') return S.ideas.find((i) => i.id === v);
   if (from === 'hold') return S.holdings.find((x) => x.id === v);
+  if (from === 'sector') return ui.sectors[ui.sector]?.rows[v];
   return ui.news?.[from]?.[v];
 }
 function spend(n) { const m = iso().slice(0, 7); S.spend[m] = (S.spend[m] || 0) + (n || 0); }
@@ -864,7 +904,7 @@ function autoBrief() {
 }
 async function wake() {
   if (S.entries.length || S.watch.length) if (Date.now() - S.pricedAt > 15 * 6e4) await refresh();
-  if (ui.tab === 'feed' && ui.feed === 'news') getNews();
+  if (ui.tab === 'feed' && ui.feed === 'news') { getNews(); if (newsTab() === 'stocks') getSector(); }
   autoBrief();
 }
 
@@ -901,7 +941,7 @@ function loadSample() {
 /* ================= taps and typing ================= */
 const acts = {
   tab: (v) => { ui.tab = v; if (v === 'add' && !ui.f) ui.f = newForm(); render(false); if (v === 'feed' && ui.feed === 'news') getNews(); },
-  refresh: async () => { if (ui.tab === 'feed' && ui.feed === 'news') getNews(true); await refresh(); if (!ui.errors.length && !S.sample) toast('Prices updated'); else if (!S.sample && ui.tab !== 'portfolio') toast(ui.errors[0]); },
+  refresh: async () => { if (ui.tab === 'feed' && ui.feed === 'news') { getNews(true); if (newsTab() === 'stocks') getSector(true); } await refresh(); if (!ui.errors.length && !S.sample) toast('Prices updated'); else if (!S.sample && ui.tab !== 'portfolio') toast(ui.errors[0]); },
   settings: (v) => settingsSheet(v), close: () => { closeSheet(); }, range: (v) => { ui.range = v; drawChart(); },
   holding: (v) => holdingSheet(v), more: (v) => { ui.older[v] = true; render(); },
   sample: loadSample, clearSample: () => { const s = S.settings; S = blank(); S.settings = s; ui.f = null; save(); render(false); },
@@ -950,7 +990,11 @@ const acts = {
     snapshot(); save(); render(); toast('Entry deleted');
   },
   openGuide: () => { ui.tab = 'feed'; ui.feed = 'month'; ui.older.monthly = null; render(false); },
-  feed: (v) => { ui.feed = v; render(false); if (v === 'news') getNews(); },
+  feed: (v) => { ui.feed = v; render(false); if (v === 'news') { getNews(); if (newsTab() === 'stocks') getSector(); } },
+  newsTab: (v) => { ui.newsTab = v; render(false); if (v === 'stocks') getSector(); else getNews(); },
+  cryptoTab: (v) => { ui.cryptoTab = v; render(); },
+  sector: (v) => { ui.sector = v; render(); getSector(); },
+  watchStock: (v) => { addWatch(ui.sectors[ui.sector].rows[v]); render(); refresh(); },
   write: (v) => write(v),
   checkKeys: async () => {
     const box = $('#keyres'); box.innerHTML = '<p class="hint">Checking</p>';

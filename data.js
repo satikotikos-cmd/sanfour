@@ -97,7 +97,7 @@ const tidyNews = (list, tag) =>
 
 export async function loadNews(state) {
   const s = state.settings;
-  const out = { t: Date.now(), mine: [], market: [], crypto: [], trending: [], small: [], errors: [] };
+  const out = { t: Date.now(), mine: [], crypto: [], trending: [], moonTrend: [], small: [], week: [], drops: [], errors: [] };
   const errors = new Set();
   const run = (p) => p.catch((e) => { errors.add(e.message); });
   const jobs = [];
@@ -106,7 +106,6 @@ export async function loadNews(state) {
     const to = iso(), from = addDays(to, -5);
     for (const sym of symbols)
       jobs.push(run(fh(s, `/company-news?symbol=${encodeURIComponent(sym)}&from=${from}&to=${to}`).then((l) => out.mine.push(...tidyNews(l, sym).slice(0, 4)))));
-    jobs.push(run(fh(s, '/news?category=general').then((l) => { out.market = tidyNews(l).slice(0, 8); })));
     jobs.push(run(fh(s, '/news?category=crypto').then((l) => { out.crypto = tidyNews(l).slice(0, 8); })));
   } else errors.add('Headlines need a Finnhub key. Add it in Settings.');
 
@@ -117,12 +116,14 @@ export async function loadNews(state) {
       kind: 'coin', cgId: c.id, symbol: (c.symbol || '').toUpperCase(), name: c.name, rank: c.market_cap_rank,
       p: c.data?.price, chg: c.data?.price_change_percentage_24h?.usd ?? null,
     }));
-    const m = await cg(s, '/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=2');
-    out.small = m
-      .filter((c) => c.market_cap >= 1e7 && c.market_cap <= 3e8 && c.total_volume >= 1e6 && c.price_change_percentage_24h != null)
-      .sort((a, b) => b.price_change_percentage_24h - a.price_change_percentage_24h)
-      .slice(0, 6)
-      .map((c) => ({ kind: 'coin', cgId: c.id, symbol: c.symbol.toUpperCase(), name: c.name, rank: c.market_cap_rank, p: c.current_price, chg: c.price_change_percentage_24h, cap: c.market_cap }));
+    out.moonTrend = out.trending.filter((c) => !c.rank || c.rank > 150);
+    const m = await cg(s, '/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=2&price_change_percentage=7d');
+    const small = m
+      .filter((c) => c.market_cap >= 1e7 && c.market_cap <= 3e8 && c.total_volume >= 5e5 && c.price_change_percentage_24h != null)
+      .map((c) => ({ kind: 'coin', cgId: c.id, symbol: c.symbol.toUpperCase(), name: c.name, rank: c.market_cap_rank, p: c.current_price, chg: c.price_change_percentage_24h, w: c.price_change_percentage_7d_in_currency ?? null, cap: c.market_cap }));
+    out.small = [...small].sort((a, b) => b.chg - a.chg).filter((c) => c.chg > 0).slice(0, 8);
+    out.week = small.filter((c) => c.w > 0).sort((a, b) => b.w - a.w).slice(0, 6);
+    out.drops = [...small].sort((a, b) => a.chg - b.chg).filter((c) => c.chg < 0).slice(0, 5);
   })()));
   await Promise.all(jobs);
 
@@ -133,7 +134,6 @@ export async function loadNews(state) {
   }
   const seen = new Set();
   out.mine = out.mine.sort((a, b) => b.t - a.t).filter((n) => !seen.has(n.url) && seen.add(n.url)).slice(0, 12);
-  out.crypto = out.crypto.filter((n) => !seen.has(n.url));
   out.errors = [...errors];
   return out;
 }
@@ -190,4 +190,36 @@ export async function stockInfo(s, symbol) {
 export async function tokenInfo(network, address) {
   const r = await lookupToken(network, address);
   return { kind: 'token', name: r.name, symbol: r.symbol, network, address, price: r.p || null, cap: r.cap, fdv: r.fdv, vol: r.vol, pool: r.pool };
+}
+
+/* ---------- stocks by industry ---------- */
+/* A handful of large US-listed names per area. A sample, not the whole industry. */
+export const SECTORS = [
+  { id: 'markets', chip: 'Markets', name: 'the main markets', list: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund'], ['DIA', 'Dow Jones fund'], ['IWM', 'Small US companies fund']] },
+  { id: 'ai', chip: 'AI', name: 'AI', list: [['NVDA', 'Nvidia'], ['AMD', 'AMD'], ['AVGO', 'Broadcom'], ['TSM', 'TSMC'], ['PLTR', 'Palantir'], ['MSFT', 'Microsoft']] },
+  { id: 'tech', chip: 'Tech', name: 'tech', list: [['AAPL', 'Apple'], ['GOOGL', 'Alphabet (Google)'], ['AMZN', 'Amazon'], ['META', 'Meta'], ['TSLA', 'Tesla'], ['ORCL', 'Oracle']] },
+  { id: 'health', chip: 'Pharma', name: 'pharma and health', list: [['LLY', 'Eli Lilly'], ['NVO', 'Novo Nordisk'], ['UNH', 'UnitedHealth'], ['MRK', 'Merck'], ['ABBV', 'AbbVie'], ['AMGN', 'Amgen']] },
+  { id: 'energy', chip: 'Energy', name: 'energy', list: [['XOM', 'Exxon Mobil'], ['CVX', 'Chevron'], ['COP', 'ConocoPhillips'], ['NEE', 'NextEra Energy'], ['FSLR', 'First Solar'], ['CCJ', 'Cameco (uranium)']] },
+  { id: 'commod', chip: 'Commodities', name: 'commodities', list: [['GLD', 'Gold fund'], ['SLV', 'Silver fund'], ['GDX', 'Gold miners fund'], ['USO', 'Oil fund'], ['FCX', 'Freeport-McMoRan (copper)'], ['DBA', 'Farm goods fund']] },
+  { id: 'finance', chip: 'Finance', name: 'finance', list: [['JPM', 'JPMorgan Chase'], ['GS', 'Goldman Sachs'], ['V', 'Visa'], ['MA', 'Mastercard'], ['BLK', 'BlackRock'], ['BRK.B', 'Berkshire Hathaway']] },
+  { id: 'consumer', chip: 'Consumer', name: 'consumer brands', list: [['WMT', 'Walmart'], ['COST', 'Costco'], ['KO', 'Coca-Cola'], ['PG', 'Procter & Gamble'], ['MCD', "McDonald's"], ['NKE', 'Nike']] },
+  { id: 'defense', chip: 'Defense and space', name: 'defense and space', list: [['LMT', 'Lockheed Martin'], ['RTX', 'RTX (Raytheon)'], ['NOC', 'Northrop Grumman'], ['GD', 'General Dynamics'], ['RKLB', 'Rocket Lab']] },
+  { id: 'cryptostocks', chip: 'Crypto companies', name: 'crypto companies', list: [['COIN', 'Coinbase'], ['MSTR', 'Strategy (MicroStrategy)'], ['HOOD', 'Robinhood'], ['MARA', 'MARA Holdings'], ['IBIT', 'iShares Bitcoin fund']] },
+];
+export async function loadSector(state, id) {
+  const s = state.settings, sec = SECTORS.find((x) => x.id === id) || SECTORS[0];
+  const out = { t: Date.now(), rows: [], news: [], errors: [] };
+  if (!s.finnhub) { out.errors.push('Stock prices and headlines need a Finnhub key. Add it in Settings.'); return out; }
+  const errors = new Set(), keep = (e) => { if (!/^No US price/.test(e.message)) errors.add(e.message); };
+  const to = iso(), from = addDays(to, -3);
+  const quotes = sec.list.map(([symbol, name]) => quoteStock(s, symbol).then((q) => ({ kind: 'stock', symbol, name, p: q.p, chg: q.chg, t: q.t }), (e) => { keep(e); return { kind: 'stock', symbol, name }; }));
+  const news = sec.id === 'markets'
+    ? [fh(s, '/news?category=general').then((l) => tidyNews(l).slice(0, 15), (e) => { keep(e); return []; })]
+    : sec.list.map(([sym]) => fh(s, `/company-news?symbol=${encodeURIComponent(sym)}&from=${from}&to=${to}`).then((l) => tidyNews(l, sym).slice(0, 3), (e) => { keep(e); return []; }));
+  out.rows = await Promise.all(quotes);
+  const seen = new Set();
+  out.news = (await Promise.all(news)).flat().sort((a, b) => b.t - a.t)
+    .filter((n) => { const k = n.head.toLowerCase().slice(0, 60); if (seen.has(n.url) || seen.has(k)) return false; seen.add(n.url); seen.add(k); return true; }).slice(0, 15);
+  out.errors = [...errors];
+  return out;
 }

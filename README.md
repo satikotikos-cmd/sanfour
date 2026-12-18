@@ -47,6 +47,4 @@ Replace the changed files in the repository. The app picks them up the next time
 
 `core.js` arithmetic, `data.js` prices and news, `briefs.js` Claude, `app.js` screens and storage, `sw.js` offline support.
 
-The Archivo font is used under the SIL Open Font License 1.1 (`archivo-license.txt`).
-
 The app does arithmetic on targets you set, and the briefs are a research aid. Neither is financial advice.

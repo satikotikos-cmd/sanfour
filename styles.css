@@ -1,29 +1,29 @@
-@font-face{font-family:"Archivo";src:url("archivo.woff2") format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
 :root{
   color-scheme:light;
   --ground:#e6ecf2; --sheet:#ffffff; --ink:#12233a; --soft:#52637a; --rule:#cdd7e2; --fill:#eff3f7;
   --accent:#1d4e9e; --on-accent:#ffffff; --up:#0a7040; --down:#b3302a; --warn-bg:#fdf0d2; --warn-ink:#5d4200;
   --index:#257de0; --core:#f47230; --moon:#00b894; --gold:#f2a600; --agent:#ee7fac;
   --in-index:#fff; --in-core:#12233a; --in-moon:#12233a; --in-gold:#12233a; --in-agent:#12233a;
-  --pad:18px;
+  --pad:18px; --seg-on:#ffffff;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root{
   color-scheme:dark;
   --ground:#0d1a2e; --sheet:#15263f; --ink:#e9eff7; --soft:#a3b4c9; --rule:#2c4060; --fill:#1c3050;
   --accent:#9cc0ff; --on-accent:#0d1a2e; --up:#5fd39a; --down:#ff9b92; --warn-bg:#3b3013; --warn-ink:#f6dfa4;
   --index:#338ced; --core:#e76624; --moon:#00a888; --gold:#d28e05; --agent:#e24d8b;
-  --in-index:#0d1a2e; --in-agent:#0d1a2e; --in-core:#0d1a2e; --in-moon:#0d1a2e; --in-gold:#0d1a2e;
+  --in-index:#0d1a2e; --in-agent:#0d1a2e; --in-core:#0d1a2e; --in-moon:#0d1a2e; --in-gold:#0d1a2e; --seg-on:#2c4060;
 }}
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;background:var(--ground)}
-body{font:400 16px/1.45 Archivo,system-ui,sans-serif;color:var(--ink);background:var(--ground);-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+body{font:400 16px/1.45 var(--font);letter-spacing:-.01em;color:var(--ink);background:var(--ground);-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;cursor:pointer;text-align:inherit;touch-action:manipulation}
 a{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 h1:focus,h2:focus{outline:none}
-h1,h2,h3{font-weight:650;line-height:1.2;font-stretch:108%;text-wrap:balance}
+h1,h2,h3{font-weight:650;line-height:1.2;letter-spacing:-.015em;text-wrap:balance}
 h1{font-size:22px} h2{font-size:19px} h3{font-size:16px}
 .num{font-variant-numeric:tabular-nums}
 .soft{color:var(--soft)} .small{font-size:14px} .up{color:var(--up)} .down{color:var(--down)}
@@ -31,7 +31,7 @@ h1{font-size:22px} h2{font-size:19px} h3{font-size:16px}
 /* frame */
 #app{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 10px) 0 calc(env(safe-area-inset-bottom) + 92px)}
 .top{display:flex;align-items:center;justify-content:space-between;padding:4px var(--pad) 10px}
-.top h1{font-stretch:118%;font-weight:700}
+.top h1{font-weight:700;font-size:24px}
 .icons{display:flex;gap:4px;margin-right:-10px}
 .icon{width:44px;height:44px;display:grid;place-items:center;border-radius:22px}
 .icon svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -51,7 +51,7 @@ h1{font-size:22px} h2{font-size:19px} h3{font-size:16px}
 
 /* total + allocation drawing */
 .total{padding:6px var(--pad) 0}
-.total .big{font-size:46px;font-weight:600;font-stretch:112%;letter-spacing:-.025em;line-height:1.08}
+.total .big{font-size:46px;font-weight:650;letter-spacing:-.03em;line-height:1.08}
 .total .big.long{font-size:38px}
 .facts{display:flex;flex-wrap:wrap;gap:2px 18px;margin-top:6px}
 .alloc{margin:22px var(--pad) 0}
@@ -59,7 +59,7 @@ h1{font-size:22px} h2{font-size:19px} h3{font-size:16px}
 .alloc .dim{stroke:var(--soft);stroke-width:1;fill:none}
 .alloc .tick{stroke:var(--ink);stroke-width:2;stroke-linecap:round}
 .alloc .ext{stroke:var(--soft);stroke-width:1;stroke-dasharray:2 3}
-.alloc text{font:550 13px Archivo,system-ui,sans-serif;fill:var(--soft)}
+.alloc text{font:550 13px var(--font);fill:var(--soft)}
 .alloc text.in{font-weight:650}
 .alloc p{margin-top:8px;font-size:13.5px;color:var(--soft)}
 
@@ -79,6 +79,15 @@ h1{font-size:22px} h2{font-size:19px} h3{font-size:16px}
 .chip[aria-pressed=true],.chip[aria-selected=true]{background:var(--accent);color:var(--on-accent)}
 .chip.key::before{margin-right:7px}
 .chips.four{flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 calc(var(--pad)*-1);padding:0 var(--pad)}
+.chips.four::-webkit-scrollbar,.chips.scroll::-webkit-scrollbar{display:none}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;border-radius:12px;background:var(--fill)}
+.seg button{min-height:38px;border-radius:9px;text-align:center;font-weight:600;font-size:15px;color:var(--soft)}
+.seg [aria-pressed=true]{background:var(--seg-on);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.chips.sub{margin-top:12px;gap:6px}
+.sub .chip{min-height:36px;padding:6px 13px;font-size:14.5px;background:none;border:1px solid var(--rule);color:var(--soft)}
+.sub .chip[aria-pressed=true]{background:none;border-color:var(--ink);color:var(--ink)}
+.chips.scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:calc(var(--pad)*-1);margin-right:calc(var(--pad)*-1);padding:0 var(--pad)}
+.scroll .chip{flex:none}
 .four .chip{flex:1 0 auto;text-align:center;padding:8px 11px;font-size:14.5px;background:var(--sheet)}
 .four .chip[aria-pressed=true]{background:var(--accent)}
 .chip[aria-pressed=true].key::before{box-shadow:0 0 0 1.5px var(--on-accent)}
@@ -91,7 +100,7 @@ h1{font-size:22px} h2{font-size:19px} h3{font-size:16px}
 .chart .a{fill:var(--index);opacity:.12}
 .chart .n{fill:none;stroke:var(--soft);stroke-width:1.5;stroke-dasharray:4 4}
 .chart .g{stroke:var(--rule);stroke-width:1}
-.chart text{font:500 12px Archivo,system-ui,sans-serif;fill:var(--soft);font-variant-numeric:tabular-nums}
+.chart text{font:500 12px var(--font);fill:var(--soft);font-variant-numeric:tabular-nums}
 .legend{display:flex;gap:16px;font-size:13.5px;color:var(--soft);margin-bottom:8px}
 .legend i{display:inline-block;width:18px;margin-right:7px;vertical-align:middle;border-top:2px solid var(--index)}
 .legend i.n{border-top:2px dashed var(--soft)}
